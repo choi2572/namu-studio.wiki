@@ -114,3 +114,118 @@ LLM을 활용해 사용자 요청을 JSON 형태의 DSL로 변환하는 파이�
 *   **`runs`**: 워크플로우 실행 인스턴스 테이블. `workflow_id`, `version_id`를 외래키로 가지며 시작/종료 시간 및 전체 실행 상태(RUNNING, SUCCESS, FAILED)를 기록합니다.
 *   **`node_runs`**: `runs` 내에 포함된 개별 노드(Task, Condition 등)의 상세 실행 기록입니다. 입력/출력값(JSON), 소요 시간, 로봇 피드백 등을 저장합니다.
 *   **`run_events`**: 타임라인 및 리플레이를 위한 실시간 이벤트 스트림 기록(`NODE_STARTED`, `NODE_SUCCEEDED` 등) 테이블입니다. `seq` 필드를 통해 순서를 보장합니다.
+
+요청하신 대로 기존 상세 기술 문서의 **'System Architecture'** 텍스트 설명과 **'Sequence Diagram'** 부분을 `mermaid.js`를 활용하여 시각적으로 표현할 수 있도록 작성했습니다. 
+
+Confluence에 붙여넣으실 때 Mermaid 매크로를 사용하시면 깔끔한 다이어그램으로 렌더링됩니다.
+
+---
+
+## 2. System Architecture
+
+**namu-studio**의 시스템 아키텍처는 4개의 주요 계층(UI, API & State, AI Agent, Robot Runtime)으로 이루어져 있으며, 각 컴포넌트 간의 REST API 및 WebSocket 통신 흐름은 다음과 같습니다.
+
+```mermaid
+graph TD
+    subgraph UI Layer
+        FE[Frontend <br/> Next.js / React]
+    end
+
+    subgraph AI Layer
+        WA[Workflow Agent <br/> FastAPI]
+        LLM[llama.cpp <br/> Local LLM]
+    end
+
+    subgraph API & State Layer
+        BE[Backend <br/> Flask API]
+        DB[(SQLite DB)]
+    end
+
+    subgraph Robot Runtime
+        MW[Middleware / Mock <br/> Robot Engine]
+    end
+
+    %% Frontend connections
+    FE <-->|REST: CRUD, Publish, History| BE
+    FE <-->|REST: Natural Language Draft / Replan| WA
+    FE -.->|WebSocket: Live Monitor Stream| MW
+
+    %% Backend connections
+    BE <-->|Read / Write| DB
+    BE -->|REST: Start / Cancel Run| MW
+    BE -.->|WebSocket: Background Event Record| MW
+
+    %% Agent connections
+    WA <-->|HTTP: Prompt / JSON Completion| LLM
+```
+
+---
+
+## 4. Key Logic & Sequence
+
+### 4.1 워크플로우 실행 및 실시간 모니터링 (Run & Monitor)
+사용자가 배포된 워크플로우를 실행하고 모니터링하는 과정입니다. UI(Frontend)와 데이터 영구 저장(Backend DB)이 미들웨어의 WebSocket을 통해 실시간으로 상태를 동기화합니다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant FE as Frontend
+    participant BE as Backend
+    participant DB as SQLite DB
+    participant MW as Middleware (Runtime)
+
+    FE->>BE: POST /api/runs (workflowId 전달)
+    BE->>DB: Run 상태 CREATED 저장
+    BE->>MW: POST /api/v1/workflows/run (DSL JSON 전달)
+    MW-->>BE: 실행 수락 및 Middleware Workflow ID 반환
+    BE-->>FE: Run ID 응답 (모니터 페이지 진입)
+    
+    rect rgb(240, 248, 255)
+        Note over FE, MW: 실시간 모니터링 및 상태 저장 (WebSocket)
+        MW-->>FE: WS 이벤트 (node_status_change, graph_patch 등)
+        FE->>FE: DAG 뷰 점멸 및 타임라인 상태 업데이트
+        
+        MW-->>BE: WS 이벤트 동시 브로드캐스팅 (백그라운드 스레드)
+        BE->>DB: node_runs, run_events 지속 기록 (히스토리 재생용)
+    end
+    
+    MW-->>BE: workflow_completed 이벤트
+    BE->>DB: Run 최종 상태 (SUCCESS/FAILED) 업데이트
+```
+
+### 4.2 AI 기반 자연어 워크플로우 초안 생성 (AI Draft Pipeline)
+사용자의 자연어 요청을 받아 LLM을 거쳐 중간 스펙(Pre-DSL)을 생성하고, 검증 및 컴파일을 통해 최종 에디터 DSL을 만드는 파이프라인입니다.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant User
+    participant FE as Frontend
+    participant Agent as Workflow Agent
+    participant LLM as llama-server
+
+    User->>FE: 자연어 프롬프트 입력 후 Generate 요청
+    FE->>Agent: POST /workflow-agent/draft (요청 텍스트 전송)
+    
+    Agent->>Agent: 시스템 상태(Model Loaded, Skills Ready) 확인
+    Agent->>Agent: 프롬프트 빌드 (Skill Catalog + 제약조건 + 유저 요청)
+    
+    Agent->>LLM: HTTP POST /v1/chat/completions
+    LLM-->>Agent: 중간 스펙 JSON 반환 (Pre-DSL)
+    
+    rect rgb(255, 245, 230)
+        Note over Agent: 검증 및 컴파일 파이프라인
+        Agent->>Agent: 1. 비즈니스 규칙 및 도달성 검증 (Spec Validation)
+        Agent->>Agent: 2. 최종 Editor DSL 형식으로 변환 (Compile)
+        Agent->>Agent: 3. DSL 2차 문법 검증 (DSL Validation)
+    end
+    
+    alt 검증 실패 시 (최대 2회 Repair)
+        Agent->>LLM: 에러 로그 포함하여 수정(Repair) 요청
+        LLM-->>Agent: 수정된 JSON 반환 및 재검증
+    end
+    
+    Agent-->>FE: 최종 검증 통과된 DSL 반환
+    FE->>FE: Layout 엔진으로 노드 배치 (Auto Layout)
+    FE-->>User: 에디터 캔버스에 생성된 워크플로우 렌더링
+```
