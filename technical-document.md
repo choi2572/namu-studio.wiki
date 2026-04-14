@@ -39,7 +39,7 @@ namu-studio/
 
 **namu-studio**는 로봇 작업을 설계하고 실행 및 모니터링하기 위한 통합 플랫폼으로, 네 가지 주요 계층(UI, API & State, AI Agent, Robot Runtime)으로 구성되어 있습니다.
 
-1.  **Frontend (Next.js)**: 사용자가 노드 기반 에디터를 통해 워크플로우를 그리거나, 모니터링 화면에서 실행 상태를 확인합니다 [4, 8, 17]. 개발 모드에서는 백엔드 없이 동작하도록 브라우저 로컬 스토리지 기반의 Mock API를 제공합니다.
+1.  **Frontend (Next.js)**: 사용자가 노드 기반 에디터를 통해 워크플로우를 그리거나, 모니터링 화면에서 실행 상태를 확인합니다. 개발 모드에서는 백엔드 없이 동작하도록 브라우저 로컬 스토리지 기반의 Mock API를 제공합니다.
 2.  **Backend (Flask)**: 워크플로우와 버전을 영구 저장소(SQLite)에 기록하고, 실행(Run) 데이터를 관리합니다. 프론트엔드의 실행 요청을 받아 미들웨어 어댑터를 통해 실제 로봇 런타임으로 명령을 전달(Proxy)합니다.
 3.  **Workflow Agent (FastAPI)**: 사용자가 자연어로 워크플로우를 요청하면 LLM(llama.cpp)을 호출해 중간 스펙을 만들고, 이를 컴파일하여 프론트엔드 에디터가 읽을 수 있는 표준 DSL(Domain Specific Language)로 반환합니다.
 4.  **Middleware (Robot Runtime)**: 로봇의 스킬들을 실행하는 엔진입니다. 상태가 변경될 때마다 WebSocket을 통해 진행 상황(`node_status_change`)을 브로드캐스팅합니다. 백엔드와 프론트엔드는 이 WebSocket을 구독하여 각각 데이터 영구 저장과 UI 실시간 업데이트를 수행합니다.
