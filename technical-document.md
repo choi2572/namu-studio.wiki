@@ -131,14 +131,14 @@ graph TD
         FE[Frontend <br/> Next.js / React]
     end
 
-    subgraph AI Layer
-        WA[Workflow Agent <br/> FastAPI]
-        LLM[llama.cpp <br/> Local LLM]
-    end
-
     subgraph API & State Layer
         BE[Backend <br/> Flask API]
         DB[(SQLite DB)]
+    end
+
+    subgraph AI Layer
+        WA[Workflow Agent <br/> FastAPI]
+        LLM[llama.cpp <br/> Local LLM]
     end
 
     subgraph Robot Runtime
